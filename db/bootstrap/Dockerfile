@@ -16,10 +16,8 @@ COPY bootstrap.sql /bootstrap/bootstrap.sql
 COPY stack-init.sh /docker-entrypoint-initdb.d/10-bootstrap.sh
 RUN chmod 0644 /bootstrap/bootstrap.sql && chmod 0755 /docker-entrypoint-initdb.d/10-bootstrap.sh
 
-# Healthy only when the real server accepts TCP connections (during the first-start initialisation
-# the entrypoint runs a temporary server on the socket only) AND the last bootstrap step ran (schema
-# public owned by tut_<env>_owner). A failed bootstrap stays unhealthy, so the migration job and the
-# app never start against a half-initialised database.
+# Healthy as soon as the server accepts TCP connections. TCP on purpose: during the first-start
+# initialisation the entrypoint runs a temporary server on the socket only, so a fresh database turns
+# healthy only after the bootstrap. If the bootstrap failed, tut_migrate fails with a clear error.
 HEALTHCHECK --interval=5s --timeout=5s --start-period=120s --retries=12 \
-  CMD pg_isready -q -h 127.0.0.1 -p 5432 -U postgres -d postgres \
-   && [ "$(psql -qtAX -U postgres -d "tut_${TUT_ENV}" -c "SELECT 1 FROM pg_namespace n JOIN pg_roles r ON r.oid = n.nspowner WHERE n.nspname = 'public' AND r.rolname = 'tut_${TUT_ENV}_owner'")" = "1" ]
+  CMD pg_isready -q -h 127.0.0.1 -p 5432 -U postgres -d postgres

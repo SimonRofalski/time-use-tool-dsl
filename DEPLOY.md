@@ -86,7 +86,8 @@ curl -s https://<domain>/api/health   # {"status":"ok"}
 ```
 
 On the first start `tut_db` creates the database and its logins. If that fails, e.g. because a
-password is too short, `docker compose logs tut_db` shows why. Then:
+password is too short, `tut_migrate` fails because it cannot log in, and `docker compose logs tut_db`
+shows why. Then:
 1. `docker compose down`;
 2. delete the volume (`docker volume rm time-use-tool-<test|prod>_tut_pgdata`);
 3. fix the value and start again.

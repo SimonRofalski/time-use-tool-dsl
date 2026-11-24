@@ -43,7 +43,7 @@ services:
       - TUT_SERVICE_PASSWORD={{ secrets.test.tut.db_service_password }}
     volumes:
       - tut_pgdata:/var/lib/postgresql/data
-    # the image's healthcheck is green once the server accepts connections and the bootstrap is complete
+    # the image's healthcheck is green once the server accepts connections
     user: "999:999"                   # the image's postgres user, no root step at start
     read_only: true
     tmpfs:
