@@ -5,17 +5,13 @@
 # values marked "differs in test".
 #
 # Three services:
-#   tut_db       PostgreSQL 17 of this app (own instance, data in the volume tut_pgdata). On the
-#                first start with an empty volume it creates the database tut_prod and the three logins.
-#   tut_migrate  short job before every start: applies new database migrations, then exits.
-#                Only this job gets the owner login.
+#   tut_db       the official PostgreSQL 17 image, unchanged (own instance, data in the volume tut_pgdata)
+#   tut_migrate  short job before every start: sets up the database tut_prod and its three logins if
+#                missing, sets their passwords from the vault, applies new migrations, then exits.
 #   tut_app      the web app (UI and backend in one Next.js container), port 3000, reached by Traefik
 #                through the network "web".
-# Secrets: letters and digits only, at least 16 characters (e.g. openssl rand -hex 32), because the
-# database passwords are part of URLs. The three login passwords appear twice (tut_db creates the
-# logins with them, tut_migrate / tut_app log in with them): same vault entry, so always the same value.
-# Changing a login password later is NOT done here (tut_db only uses them on the very first start),
-# see DEPLOY.md.
+# Secrets: any value works (passwords are passed in their own variables, not inside URLs). A changed
+# login password takes effect with the next "docker compose up -d".
 
 # fixed project name: decides the names of the containers and of the volume (time-use-tool-prod_tut_pgdata),
 # independent of the directory this file is in, so test and production can never share a volume
@@ -30,18 +26,19 @@ volumes:
 
 services:
   tut_db:
-    image: registry.gitlab.ti.bfh.ch/digital-sustainability-lab/time-use-tool/time-use-tool-db:v1.0.0   # differs in test
+    image: postgres:17.11-trixie      # official image; Debian suite pinned (ICU decides the sort order)
     networks:
       - default                       # NOT in "web": only reachable by the two services below
     environment:
-      - POSTGRES_PASSWORD={{ secrets.prod.tut.db_superuser_password }}
-      - TUT_ENV=prod                  # differs in test (stage): database tut_prod, logins tut_prod_*
-      - TUT_OWNER_PASSWORD={{ secrets.prod.tut.db_owner_password }}
-      - TUT_APP_PASSWORD={{ secrets.prod.tut.db_app_password }}
-      - TUT_SERVICE_PASSWORD={{ secrets.prod.tut.db_service_password }}
+      - POSTGRES_PASSWORD={{ secrets.prod.tut.db_superuser_password }}   # used on the very first start
     volumes:
       - tut_pgdata:/var/lib/postgresql/data
-    # the image's healthcheck is green once the server accepts connections
+    healthcheck:                      # green once the server accepts connections
+      test: ["CMD", "pg_isready", "-q", "-h", "127.0.0.1", "-p", "5432", "-U", "postgres"]
+      interval: 5s
+      timeout: 5s
+      start_period: 120s
+      retries: 12
     user: "999:999"                   # the image's postgres user, no root step at start
     read_only: true
     tmpfs:
@@ -65,7 +62,14 @@ services:
       tut_db:
         condition: service_healthy
     environment:
-      - DATABASE_OWNER_URL=postgresql://tut_prod_owner:{{ secrets.prod.tut.db_owner_password }}@tut_db:5432/tut_prod
+      # sets up the database and the three logins (superuser), then migrates as the owner login
+      - DATABASE_SUPERUSER_PASSWORD={{ secrets.prod.tut.db_superuser_password }}
+      - DATABASE_OWNER_URL=postgresql://tut_prod_owner@tut_db:5432/tut_prod
+      - DATABASE_OWNER_PASSWORD={{ secrets.prod.tut.db_owner_password }}
+      - DATABASE_URL=postgresql://tut_prod_app@tut_db:5432/tut_prod
+      - DATABASE_PASSWORD={{ secrets.prod.tut.db_app_password }}
+      - DATABASE_SERVICE_URL=postgresql://tut_prod_service@tut_db:5432/tut_prod
+      - DATABASE_SERVICE_PASSWORD={{ secrets.prod.tut.db_service_password }}
       - DATABASE_SSLMODE=disable      # the connection stays inside this stack's own network
     restart: "no"
     read_only: true
@@ -82,8 +86,10 @@ services:
         condition: service_completed_successfully
     environment:
       # DATABASE
-      - DATABASE_URL=postgresql://tut_prod_app:{{ secrets.prod.tut.db_app_password }}@tut_db:5432/tut_prod
-      - DATABASE_SERVICE_URL=postgresql://tut_prod_service:{{ secrets.prod.tut.db_service_password }}@tut_db:5432/tut_prod
+      - DATABASE_URL=postgresql://tut_prod_app@tut_db:5432/tut_prod
+      - DATABASE_PASSWORD={{ secrets.prod.tut.db_app_password }}
+      - DATABASE_SERVICE_URL=postgresql://tut_prod_service@tut_db:5432/tut_prod
+      - DATABASE_SERVICE_PASSWORD={{ secrets.prod.tut.db_service_password }}
       - DATABASE_SSLMODE=disable
       # APP: public address, must be the same as in the Traefik rule and the SWITCH redirect
       - APP_ORIGIN=https://time-use-tool.digisus-lab.ch                     # differs in test

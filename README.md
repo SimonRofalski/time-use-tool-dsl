@@ -35,7 +35,7 @@ Die Oberfläche gibt es auf Deutsch und Englisch, jeweils hell und dunkel.
 | Datenbank | PostgreSQL 17 mit Row Level Security; Zugriff über `pg` und Drizzle |
 | Anmeldung | eigene Sitzungen in der Datenbank (HttpOnly-Cookie), bcrypt; SWITCH edu-ID über OpenID Connect |
 | Sprachen | `next-intl` (`messages/de.json`, `messages/en.json`); Nachschlagetabellen mit `name` / `name_en` |
-| Betrieb | zwei Docker-Images (App, Datenbank), gebaut im GitLab der BFH, betrieben vom Digital Sustainability Lab (DSL) |
+| Betrieb | ein Docker-Image (App), gebaut im GitLab der BFH, dazu das offizielle PostgreSQL-Image; betrieben vom Digital Sustainability Lab (DSL) |
 
 ## Schnellstart (lokal)
 

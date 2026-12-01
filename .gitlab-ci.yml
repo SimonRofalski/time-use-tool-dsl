@@ -1,12 +1,11 @@
-# Builds the two container images of this repository and pushes them to the container registry of
+# Builds the container image of this repository and pushes it to the container registry of
 # the GitLab project. Runs in the BFH GitLab, which pull-mirrors this repository from GitHub (the
 # mirror setting "Trigger pipelines for mirror updates" must be on). GitHub Actions (.github/) keeps
 # running the tests; this pipeline only builds and pushes. No secrets in this file: the registry login
 # comes from GitLab's predefined job variables.
 #
-# Images (as used in deploy/dsl/<test|prod>/compose.yml):
+# Image (as used in deploy/dsl/<test|prod>/compose.yml; the database there is the official postgres image):
 #   $CI_REGISTRY_IMAGE/time-use-tool-app   app + migration job   (Dockerfile, context .)
-#   $CI_REGISTRY_IMAGE/time-use-tool-db    PostgreSQL + bootstrap (db/bootstrap/Dockerfile, context db/bootstrap)
 #
 # Tags:
 #   every build                       :<short commit sha>
@@ -24,7 +23,7 @@ variables:
   # branch whose newest build becomes the :test image (test environment); can be overridden
   # as a CI/CD variable of the project
   TEST_BRANCH: "main"
-  # "true": pull the base images (node, postgres) through the GitLab dependency proxy of the group,
+  # "true": pull the base image (node) through the GitLab dependency proxy of the group,
   # if Docker Hub's pull limit for anonymous pulls (100 per 6 h and IP) becomes a problem
   USE_DEPENDENCY_PROXY: "false"
 
@@ -81,11 +80,3 @@ app-image:
     CONTEXT: "."
     DOCKERFILE: Dockerfile
     BASE_IMAGE_ARG: NODE_IMAGE
-
-db-image:
-  extends: .kaniko
-  variables:
-    IMAGE: $CI_REGISTRY_IMAGE/time-use-tool-db
-    CONTEXT: db/bootstrap
-    DOCKERFILE: db/bootstrap/Dockerfile
-    BASE_IMAGE_ARG: POSTGRES_IMAGE

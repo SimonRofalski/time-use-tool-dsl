@@ -36,11 +36,9 @@ jobs:
       - name: Database tests
         run: npm run db:test-all
 
-      # both production images must build (pushed only by .gitlab-ci.yml in the BFH GitLab)
-      - name: Docker images
-        run: |
-          docker build -t time-use-tool:ci .
-          docker build -t time-use-tool-db:ci db/bootstrap
+      # the production image must build (pushed only by .gitlab-ci.yml in the BFH GitLab)
+      - name: Docker image
+        run: docker build -t time-use-tool:ci .
 
       # the DSL hand-over file, started as written (local images, dummy secrets)
       - name: DSL stack rehearsal

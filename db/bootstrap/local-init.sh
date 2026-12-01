@@ -1,6 +1,6 @@
 #!/bin/sh
-# Local only: runs bootstrap.sql once when the dev container starts with an empty data volume,
-# like the DSL's database image does with stack-init.sh (as superuser, env=local).
+# Local only: runs bootstrap.sql once when the dev container starts with an empty data volume
+# (as superuser, env=local). The DSL stack gets the same setup from db/scripts/setup.mjs.
 set -eu
 export TUT_OWNER_PASSWORD="${TUT_LOCAL_OWNER_PASSWORD:-tut_local_owner_pw}"
 export TUT_APP_PASSWORD="${TUT_LOCAL_APP_PASSWORD:-tut_local_app_pw}"

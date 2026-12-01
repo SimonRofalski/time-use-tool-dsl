@@ -1,6 +1,6 @@
 -- Time Use Tool: one-time database setup per environment.
--- Run ONCE per environment as a superuser (DSL: by the database image on its first start, stack-init.sh;
--- locally: by local-init.sh). By hand:
+-- Run ONCE per environment as a superuser (locally: by local-init.sh; tests: test-all.mjs). The DSL stack
+-- gets the same result from db/scripts/setup.mjs (migration job, every start): keep both in sync. By hand:
 --
 --   TUT_OWNER_PASSWORD=... TUT_APP_PASSWORD=... TUT_SERVICE_PASSWORD=... \
 --   psql -v ON_ERROR_STOP=1 -v env=prod -d postgres -f bootstrap.sql

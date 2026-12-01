@@ -1,10 +1,11 @@
 # Time Use Tool: production image (Next.js standalone server + migration/import scripts).
-# The database is NOT part of this image: it is its own container (db/bootstrap/Dockerfile).
+# The database is NOT part of this image: it is its own container (official postgres image).
 # Based on the official Next.js with-docker example; see DEPLOY.md for running it.
 #
 #   docker build -t time-use-tool .
 # Runs in the DSL as two services of one image (deploy/dsl/<test|prod>/compose.yml): tut_migrate
-# (node db/scripts/migrate.mjs, then exits) and tut_app (this CMD). Built there by .gitlab-ci.yml.
+# (node db/scripts/migrate.mjs: database setup + migrations, then exits) and tut_app (this CMD).
+# Built there by .gitlab-ci.yml.
 
 ARG NODE_IMAGE=node:24.22.3-slim
 
@@ -43,10 +44,10 @@ ENV NODE_ENV=production \
 COPY --from=builder /app/.next/standalone ./
 COPY --from=builder /app/.next/static ./.next/static
 COPY --from=builder /app/public ./public
-# migrations and the scripts the DSL runs with this image (migrate, data import, first admin); they use the pg
+# migrations and the scripts the DSL runs with this image (setup + migrate, data import, first admin); they use the pg
 # package from the standalone node_modules. No data files: import files are mounted at run time.
 COPY --from=builder /app/db/migrations ./db/migrations
-COPY --from=builder /app/db/scripts/env.mjs /app/db/scripts/migrate.mjs /app/db/scripts/import-data.mjs /app/db/scripts/data-tables.mjs /app/db/scripts/set-admin.mjs ./db/scripts/
+COPY --from=builder /app/db/scripts/env.mjs /app/db/scripts/migrate.mjs /app/db/scripts/setup.mjs /app/db/scripts/import-data.mjs /app/db/scripts/data-tables.mjs /app/db/scripts/set-admin.mjs ./db/scripts/
 
 # the image files belong to root and are read-only for the app user; only the Next.js cache is writable
 RUN mkdir -p /app/.next/cache && chown node:node /app/.next/cache

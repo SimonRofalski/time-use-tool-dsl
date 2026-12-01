@@ -1,7 +1,10 @@
 // Applies db/migrations/*.sql in file-name order, each file in its own transaction.
 //
-//   node db/scripts/migrate.mjs            (uses DATABASE_OWNER_URL, default: local dev container)
+//   node db/scripts/migrate.mjs              (uses DATABASE_OWNER_URL, default: local dev container)
+//   node db/scripts/migrate.mjs --setup-only (DSL stack: only the database setup, e.g. before a restore)
 //
+// - DSL stack: with DATABASE_SUPERUSER_PASSWORD set, it first runs the idempotent database setup
+//   (setup.mjs: database, logins, passwords), then migrates as the owner login.
 // - Must run as the database OWNER login (tut_<env>_owner), never as a superuser: SECURITY DEFINER
 //   functions run as their owner, and a superuser owner would bypass every check.
 // - Applied files are recorded with their sha256 in migrations.applied. A file that was changed after
@@ -12,12 +15,15 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import pg from "pg";
 import { CONNECT_TIMEOUT_MS, pgSsl, urls } from "./env.mjs";
+import { setupDatabase } from "./setup.mjs";
 
 const DIR = resolve(import.meta.dirname, "..", "migrations");
 
 if (process.env.NODE_ENV === "production" && !process.env.DATABASE_OWNER_URL) {
   throw new Error("DATABASE_OWNER_URL is not set");
 }
+if (process.env.DATABASE_SUPERUSER_PASSWORD) await setupDatabase();
+if (process.argv.includes("--setup-only")) process.exit(0);
 const client = new pg.Client({ connectionString: urls.owner, ssl: pgSsl(), connectionTimeoutMillis: CONNECT_TIMEOUT_MS, application_name: "tut-migrate" });
 await client.connect();
 try {

@@ -10,10 +10,21 @@ export const LOCAL = {
   service: "postgresql://tut_local_service:tut_local_service_pw@127.0.0.1:15432/tut_local",
 };
 
+/**
+ * Puts a password into a database URL. The DSL stack passes passwords in their own variables, so a
+ * vault value may contain any characters (encoded here, decoded again by node-postgres).
+ */
+export function withPassword(url, password) {
+  if (!password) return url;
+  const u = new URL(url);
+  u.password = encodeURIComponent(password);
+  return u.toString();
+}
+
 export const urls = {
-  owner: process.env.DATABASE_OWNER_URL ?? LOCAL.owner,
-  app: process.env.DATABASE_URL ?? LOCAL.app,
-  service: process.env.DATABASE_SERVICE_URL ?? LOCAL.service,
+  owner: withPassword(process.env.DATABASE_OWNER_URL ?? LOCAL.owner, process.env.DATABASE_OWNER_PASSWORD),
+  app: withPassword(process.env.DATABASE_URL ?? LOCAL.app, process.env.DATABASE_PASSWORD),
+  service: withPassword(process.env.DATABASE_SERVICE_URL ?? LOCAL.service, process.env.DATABASE_SERVICE_PASSWORD),
   super: process.env.LOCAL_SUPERUSER_URL ?? LOCAL.super,
 };
 

@@ -38,7 +38,12 @@ function connectionString(kind: "app" | "service"): string {
   if (url) {
     assertAllowedHost(url);
     assertNoTlsParams(url);
-    return url;
+    // DSL stack: the password comes in its own variable, so it may contain any characters
+    const password = kind === "app" ? process.env.DATABASE_PASSWORD : process.env.DATABASE_SERVICE_PASSWORD;
+    if (!password) return url;
+    const withPassword = new URL(url);
+    withPassword.password = encodeURIComponent(password);
+    return withPassword.toString();
   }
   if (process.env.NODE_ENV === "production") {
     throw new Error(`${kind === "app" ? "DATABASE_URL" : "DATABASE_SERVICE_URL"} is not set`);

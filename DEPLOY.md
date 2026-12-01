@@ -10,8 +10,8 @@ Each environment runs one Compose stack with three services:
 | Service | Purpose |
 | --- | --- |
 | `tut_app` | the web app (Next.js, port 3000), reachable through Traefik on the network `web` |
-| `tut_migrate` | runs briefly before every start, brings the database schema up to date and exits |
-| `tut_db` | the app's PostgreSQL 17, data in the volume `tut_pgdata`. Internal network of the stack only, no published port |
+| `tut_migrate` | runs briefly before every start: sets up the database and its logins if missing, sets their passwords, brings the schema up to date and exits |
+| `tut_db` | the official PostgreSQL 17 image, data in the volume `tut_pgdata`. Internal network of the stack only, no published port |
 
 | | Test | Production |
 | --- | --- | --- |
@@ -28,7 +28,7 @@ about your setup and may need adjusting:
 
 | Value | Where (in both files) |
 | --- | --- |
-| Image path `registry.gitlab.ti.bfh.ch/digital-sustainability-lab/time-use-tool/time-use-tool-{db,app}` | `image:` of `tut_db`, `tut_migrate`, `tut_app` |
+| Image path `registry.gitlab.ti.bfh.ch/digital-sustainability-lab/time-use-tool/time-use-tool-app` | `image:` of `tut_migrate`, `tut_app` |
 | Traefik entrypoint `websecure` and certresolver `letsencrypt` | labels of `tut_app` |
 | Vault paths `{{ secrets.<env>.tut.… }}` | environment of all three services |
 | Domain | `tut_app`: Traefik `Host(...)` rule, `APP_ORIGIN`, `SWITCH_OIDC_REDIRECT_URI` (all three must be the same domain) |
@@ -37,8 +37,8 @@ about your setup and may need adjusting:
 
 1. Create the GitLab project as a pull mirror of the GitHub repository. Turn on **"Trigger pipelines
    for mirror updates"** and enable the **container registry**.
-2. The pipeline (`.gitlab-ci.yml`) builds the images `time-use-tool-app` and `time-use-tool-db` with kaniko; it needs no
-   privileged runner.
+2. The pipeline (`.gitlab-ci.yml`) builds the image `time-use-tool-app` with kaniko; it needs no
+   privileged runner. The database runs the official image `postgres:17.11-trixie` (Docker Hub).
    - A new commit on `main` produces the tag `:test`.
    - A git tag `vX.Y.Z` produces the tag `:vX.Y.Z`.
 3. **Release:** the project team sets the git tag. The new version then goes into the production
@@ -68,13 +68,10 @@ Seven entries per environment:
 - `reset_decoy_secret`
 - `switch_oidc_client_id`, `switch_oidc_client_secret`
 
-Rules:
-- **Letters and digits only, at least 16 characters**, e.g. `openssl rand -hex 32`. The passwords
-  are part of database URLs.
-- The database passwords only take effect on the **first** start. To change one later:
-  1. `docker compose exec tut_db psql -U postgres -c "ALTER ROLE tut_prod_app PASSWORD '<new>'"`
-  2. change the value in the vault;
-  3. `docker compose up -d`.
+Any value works; the passwords are passed in their own variables, not inside URLs. To change
+`db_owner_password`, `db_app_password` or `db_service_password` later, change it in the vault and run
+`docker compose up -d`. `db_superuser_password` only takes effect on the very first start (official
+postgres image).
 
 ## First start
 
@@ -85,14 +82,9 @@ docker compose ps -a                  # tut_db and tut_app "healthy", tut_migrat
 curl -s https://<domain>/api/health   # {"status":"ok"}
 ```
 
-On the first start `tut_db` creates the database and its logins. If that fails, e.g. because a
-password is too short, `tut_migrate` fails because it cannot log in, and `docker compose logs tut_db`
-shows why. Then:
-1. `docker compose down`;
-2. delete the volume (`docker volume rm time-use-tool-<test|prod>_tut_pgdata`);
-3. fix the value and start again.
-
-This applies **only to a new, empty installation.**
+`tut_migrate` sets up the database and its logins on every start and only adds what is missing. If
+a start fails, `docker compose logs tut_migrate` shows why; after fixing the value, `docker compose up -d`
+again is enough (no need to delete the volume).
 
 **First admin in the test environment:** the person signs up on the page, then:
 
@@ -125,9 +117,9 @@ period.
 **Restore** into an empty volume:
 
 ```bash
-docker compose down
-docker volume rm time-use-tool-prod_tut_pgdata
+docker compose down -v
 docker compose up -d --wait tut_db
+docker compose run --rm tut_migrate node db/scripts/migrate.mjs --setup-only   # empty database + logins
 docker compose exec -T tut_db pg_restore -U postgres -d tut_prod --single-transaction < /backup/<file>.dump
 docker compose up -d
 ```
@@ -137,7 +129,8 @@ docker compose up -d
 The project team hands over two files, encrypted: `data_export.sql` and `data_export.manifest.json`.
 
 The import only runs into a freshly started, still empty production database. If test accounts were
-created there before, delete the volume first, as described under "First start".
+created there before, start again with an empty volume first: `docker compose down -v`, then
+`docker compose up -d`.
 
 1. Put both files in the same directory on the host, e.g. `/srv/tut-import`, readable (`chmod 644`).
    Then import:

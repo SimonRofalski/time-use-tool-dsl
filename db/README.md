@@ -26,7 +26,7 @@ Voraussetzung ist Docker Desktop. Die lokale Datenbank läuft auf `127.0.0.1:154
 
 | Pfad | Zweck |
 | --- | --- |
-| `bootstrap/bootstrap.sql` | einmal pro Umgebung als Superuser: legt Datenbank, Logins und Gruppen an (lokal über `local-init.sh`, beim DSL über das Image `bootstrap/Dockerfile`) |
+| `bootstrap/bootstrap.sql` | einmal pro Umgebung als Superuser: legt Datenbank, Logins und Gruppen an (lokal über `local-init.sh`). Beim DSL macht dasselbe `scripts/setup.mjs` im Migrations-Job, bei jedem Start |
 | `migrations/` | Schema und Nachschlagedaten, nummeriert; werden nur vorwärts und nur als Owner eingespielt |
 | `scripts/` | Migrieren, Zurücksetzen, Export und Import, Admin setzen, Test-Runner |
 | `seed/` | synthetische Testdaten |
