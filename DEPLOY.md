@@ -10,8 +10,8 @@ Each environment runs one Compose stack with three services:
 | Service | Purpose |
 | --- | --- |
 | `tut_app` | the web app (Next.js, port 3000), reachable through Traefik on the network `web` |
-| `tut_migrate` | runs briefly before every start: sets up the database and its logins if missing, sets their passwords, brings the schema up to date and exits |
-| `tut_db` | the official PostgreSQL 17 image, data in the volume `tut_pgdata`. Internal network of the stack only, no published port |
+| `tut_migrate` | runs briefly before every start, brings the database schema up to date and exits |
+| `tut_db` | the official PostgreSQL 17 image, data in `{{ dsl_apps_data_dir }}/time-use-tool[-prod]/tut_pgdata`. On the first start it runs `init.sql` (database and logins). Internal network of the stack only, no published port |
 
 | | Test | Production |
 | --- | --- | --- |
@@ -30,7 +30,9 @@ about your setup and may need adjusting:
 | --- | --- |
 | Image path `registry.gitlab.ti.bfh.ch/digital-sustainability-lab/time-use-tool/time-use-tool-app` | `image:` of `tut_migrate`, `tut_app` |
 | Traefik entrypoint `websecure` and certresolver `letsencrypt` | labels of `tut_app` |
-| Vault paths `{{ secrets.<env>.tut.… }}` | environment of all three services |
+| Vault paths `{{ secrets.<env>.tut.… }}` (test: `dev1`, production: `prod`) | environment of all three services |
+| Data directory `{{ dsl_apps_data_dir }}/…/tut_pgdata` | `volumes:` of `tut_db` |
+| `init.sql` next to `compose.yml`: a copy of `db/bootstrap/bootstrap.sql` from this repository, readable for all (`chmod 644`). If it is missing, `docker compose up` stops with "bind source path does not exist" | `volumes:` of `tut_db` |
 | Domain | `tut_app`: Traefik `Host(...)` rule, `APP_ORIGIN`, `SWITCH_OIDC_REDIRECT_URI` (all three must be the same domain) |
 
 ## Images
@@ -68,10 +70,12 @@ Seven entries per environment:
 - `reset_decoy_secret`
 - `switch_oidc_client_id`, `switch_oidc_client_secret`
 
-Any value works; the passwords are passed in their own variables, not inside URLs. To change
-`db_owner_password`, `db_app_password` or `db_service_password` later, change it in the vault and run
-`docker compose up -d`. `db_superuser_password` only takes effect on the very first start (official
-postgres image).
+Any value without the characters `"` `\` `$` works (YAML and Compose treat them specially); the
+passwords are passed in their own variables, not inside URLs. The database passwords take effect on
+the first start (`init.sql`). To change a login password later:
+1. `docker compose exec tut_db psql -U postgres -c "ALTER ROLE tut_prod_app PASSWORD '<new>'"`;
+2. change the value in the vault;
+3. `docker compose up -d`.
 
 ## First start
 
@@ -82,9 +86,13 @@ docker compose ps -a                  # tut_db and tut_app "healthy", tut_migrat
 curl -s https://<domain>/api/health   # {"status":"ok"}
 ```
 
-`tut_migrate` sets up the database and its logins on every start and only adds what is missing. If
-a start fails, `docker compose logs tut_migrate` shows why; after fixing the value, `docker compose up -d`
-again is enough (no need to delete the volume).
+On the first start with an empty data directory, `tut_db` runs `init.sql`: it creates the database
+and its three logins. `init.sql` only runs while the data directory is empty. If the first start
+failed, or the data directory existed before `init.sql` was in place, `docker compose logs tut_db` and
+`docker compose logs tut_migrate` show why. Then, **only for a new installation without data**:
+1. `docker compose down`;
+2. empty the data directory;
+3. fix the value and `docker compose up -d` again.
 
 **First admin in the test environment:** the person signs up on the page, then:
 
@@ -104,7 +112,7 @@ Further admins can then be appointed in the app itself.
 
 ## Backups
 
-Copying the volume of a running PostgreSQL does not give a usable backup. Take a regular dump
+Copying the data directory of a running PostgreSQL does not give a usable backup. Take a regular dump
 instead, e.g. daily via cron:
 
 ```bash
@@ -114,12 +122,12 @@ docker compose exec -T tut_db pg_dump -U postgres -d tut_prod -Fc > /backup/tut_
 The dumps contain personal data: store them encrypted and delete them after the agreed retention
 period.
 
-**Restore** into an empty volume:
+**Restore** into an empty data directory:
 
 ```bash
-docker compose down -v
-docker compose up -d --wait tut_db
-docker compose run --rm tut_migrate node db/scripts/migrate.mjs --setup-only   # empty database + logins
+docker compose down
+# empty the data directory {{ dsl_apps_data_dir }}/time-use-tool-prod/tut_pgdata
+docker compose up -d --wait tut_db   # init.sql: empty database + logins
 docker compose exec -T tut_db pg_restore -U postgres -d tut_prod --single-transaction < /backup/<file>.dump
 docker compose up -d
 ```
@@ -129,8 +137,8 @@ docker compose up -d
 The project team hands over two files, encrypted: `data_export.sql` and `data_export.manifest.json`.
 
 The import only runs into a freshly started, still empty production database. If test accounts were
-created there before, start again with an empty volume first: `docker compose down -v`, then
-`docker compose up -d`.
+created there before, start again with an empty database first: `docker compose down`, empty the
+data directory, `docker compose up -d`.
 
 1. Put both files in the same directory on the host, e.g. `/srv/tut-import`, readable (`chmod 644`).
    Then import:

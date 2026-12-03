@@ -1,10 +1,8 @@
 // Applies db/migrations/*.sql in file-name order, each file in its own transaction.
 //
-//   node db/scripts/migrate.mjs              (uses DATABASE_OWNER_URL, default: local dev container)
-//   node db/scripts/migrate.mjs --setup-only (DSL stack: only the database setup, e.g. before a restore)
+//   node db/scripts/migrate.mjs            (uses DATABASE_OWNER_URL, default: local dev container)
 //
-// - DSL stack: with DATABASE_SUPERUSER_PASSWORD set, it first runs the idempotent database setup
-//   (setup.mjs: database, logins, passwords), then migrates as the owner login.
+// - The database and its logins come from db/bootstrap/bootstrap.sql (DSL: init file of tut_db).
 // - Must run as the database OWNER login (tut_<env>_owner), never as a superuser: SECURITY DEFINER
 //   functions run as their owner, and a superuser owner would bypass every check.
 // - Applied files are recorded with their sha256 in migrations.applied. A file that was changed after
@@ -15,17 +13,28 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import pg from "pg";
 import { CONNECT_TIMEOUT_MS, pgSsl, urls } from "./env.mjs";
-import { setupDatabase } from "./setup.mjs";
 
 const DIR = resolve(import.meta.dirname, "..", "migrations");
 
 if (process.env.NODE_ENV === "production" && !process.env.DATABASE_OWNER_URL) {
   throw new Error("DATABASE_OWNER_URL is not set");
 }
-if (process.env.DATABASE_SUPERUSER_PASSWORD) await setupDatabase();
-if (process.argv.includes("--setup-only")) process.exit(0);
 const client = new pg.Client({ connectionString: urls.owner, ssl: pgSsl(), connectionTimeoutMillis: CONNECT_TIMEOUT_MS, application_name: "tut-migrate" });
-await client.connect();
+try {
+  await client.connect();
+} catch (e) {
+  // the usual cause in the DSL stack: the data directory existed before, or init.sql failed on the
+  // first start, so the logins were never created (a restart skips the init file)
+  if (e.code === "28P01") {
+    throw new Error(
+      `login ${new URL(urls.owner).username} failed: it does not exist or has another password. ` +
+        "The init file of tut_db (init.sql) only runs when the data directory is empty; " +
+        "docker compose logs tut_db shows whether it ran or failed. If the database holds no data yet: " +
+        "docker compose down, empty the data directory of tut_db, docker compose up -d",
+    );
+  }
+  throw e;
+}
 try {
   // identity check: not a superuser, and exactly the login that owns the database
   const me = await client.query(

@@ -1,30 +1,25 @@
-# Time Use Tool, TEST environment. Proposal for the DSL repository "Infrastructure", in the
-# same format as the other apps there: images from the BFH GitLab registry (built by .gitlab-ci.yml),
-# external network "web" for Traefik, secrets from the vault as {{ secrets.… }}.
+# Time Use Tool, TEST environment, in the format of the DSL repository "Infrastructure": images from the
+# BFH GitLab registry (built by .gitlab-ci.yml), external network "web" for Traefik, secrets from the
+# vault (secrets.dev1.tut.*), data below dsl_apps_data_dir.
 # Explanations: DEPLOY.md. Same as production (deploy/dsl/prod/compose.yml) except: database tut_stage,
-# images tagged "test" (newest build of the test branch), its own domain, SWITCH test federation
-# (login.test.eduid.ch), its own secrets. Starts with an empty database (no real data); the first admin
-# is set with db/scripts/set-admin.mjs (DEPLOY.md).
+# images tagged "test" (newest build of main), its own domain, SWITCH test federation
+# (login.test.eduid.ch), its own secrets and data directory. Starts with an empty database (no real
+# data); the first admin is set with db/scripts/set-admin.mjs (DEPLOY.md).
 #
 # Three services:
-#   tut_db       the official PostgreSQL 17 image, unchanged (own instance, data in the volume tut_pgdata)
-#   tut_migrate  short job before every start: sets up the database tut_stage and its three logins if
-#                missing, sets their passwords from the vault, applies new migrations, then exits.
+#   tut_db       the official PostgreSQL 17 image. On the first start with an empty data directory it
+#                runs init.sql (= db/bootstrap/bootstrap.sql, next to this file): database tut_stage
+#                and its three logins.
+#   tut_migrate  short job before every start: applies new database migrations, then exits.
 #   tut_app      the web app (UI and backend in one Next.js container), port 3000, reached by Traefik
 #                through the network "web".
-# Secrets: any value works (passwords are passed in their own variables, not inside URLs). A changed
-# login password takes effect with the next "docker compose up -d".
-
-# fixed project name: decides the names of the containers and of the volume (time-use-tool-test_tut_pgdata),
-# independent of the directory this file is in, so test and production can never share a volume
-name: time-use-tool-test
+# Secrets: any value without the characters " \ $ (YAML and Compose treat them specially); passwords
+# are passed in their own variables, not inside URLs. They take effect on the first start; changing one
+# later: DEPLOY.md.
 
 networks:
   web:
     external: true
-
-volumes:
-  tut_pgdata:
 
 services:
   tut_db:
@@ -32,21 +27,34 @@ services:
     networks:
       - default                       # NOT in "web": only reachable by the two services below
     environment:
-      - POSTGRES_PASSWORD={{ secrets.test.tut.db_superuser_password }}   # used on the very first start
+      # used on the first start only, by the image and by init.sql
+      POSTGRES_PASSWORD: "{{ secrets.dev1.tut.db_superuser_password }}"
+      TUT_ENV: "stage"                # database tut_stage, logins tut_stage_*
+      TUT_OWNER_PASSWORD: "{{ secrets.dev1.tut.db_owner_password }}"
+      TUT_APP_PASSWORD: "{{ secrets.dev1.tut.db_app_password }}"
+      TUT_SERVICE_PASSWORD: "{{ secrets.dev1.tut.db_service_password }}"
     volumes:
-      - tut_pgdata:/var/lib/postgresql/data
+      - "{{ dsl_apps_data_dir }}/time-use-tool/tut_pgdata:/var/lib/postgresql/data"
+      # long form: if init.sql is missing, Compose stops with an error instead of mounting an empty directory
+      - type: bind
+        source: ./init.sql
+        target: /docker-entrypoint-initdb.d/init.sql
+        read_only: true
+        bind:
+          create_host_path: false
     healthcheck:                      # green once the server accepts connections
       test: ["CMD", "pg_isready", "-q", "-h", "127.0.0.1", "-p", "5432", "-U", "postgres"]
       interval: 5s
       timeout: 5s
       start_period: 120s
       retries: 12
-    user: "999:999"                   # the image's postgres user, no root step at start
+    # starts as root only to hand the data directory to the postgres user, then runs as that user
     read_only: true
     tmpfs:
-      - /var/run/postgresql:uid=999,gid=999,mode=2775
+      - /var/run/postgresql
       - /tmp
     cap_drop: [ALL]
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID]
     security_opt: ["no-new-privileges:true"]
     shm_size: 256mb
     stop_grace_period: 60s            # clean shutdown instead of SIGKILL after 10 s
@@ -64,15 +72,9 @@ services:
       tut_db:
         condition: service_healthy
     environment:
-      # sets up the database and the three logins (superuser), then migrates as the owner login
-      - DATABASE_SUPERUSER_PASSWORD={{ secrets.test.tut.db_superuser_password }}
-      - DATABASE_OWNER_URL=postgresql://tut_stage_owner@tut_db:5432/tut_stage
-      - DATABASE_OWNER_PASSWORD={{ secrets.test.tut.db_owner_password }}
-      - DATABASE_URL=postgresql://tut_stage_app@tut_db:5432/tut_stage
-      - DATABASE_PASSWORD={{ secrets.test.tut.db_app_password }}
-      - DATABASE_SERVICE_URL=postgresql://tut_stage_service@tut_db:5432/tut_stage
-      - DATABASE_SERVICE_PASSWORD={{ secrets.test.tut.db_service_password }}
-      - DATABASE_SSLMODE=disable      # the connection stays inside this stack's own network
+      DATABASE_OWNER_URL: "postgresql://tut_stage_owner@tut_db:5432/tut_stage"
+      DATABASE_OWNER_PASSWORD: "{{ secrets.dev1.tut.db_owner_password }}"
+      DATABASE_SSLMODE: "disable"     # the connection stays inside this stack's own network
     restart: "no"
     read_only: true
     cap_drop: [ALL]
@@ -88,20 +90,20 @@ services:
         condition: service_completed_successfully
     environment:
       # DATABASE
-      - DATABASE_URL=postgresql://tut_stage_app@tut_db:5432/tut_stage
-      - DATABASE_PASSWORD={{ secrets.test.tut.db_app_password }}
-      - DATABASE_SERVICE_URL=postgresql://tut_stage_service@tut_db:5432/tut_stage
-      - DATABASE_SERVICE_PASSWORD={{ secrets.test.tut.db_service_password }}
-      - DATABASE_SSLMODE=disable
+      DATABASE_URL: "postgresql://tut_stage_app@tut_db:5432/tut_stage"
+      DATABASE_PASSWORD: "{{ secrets.dev1.tut.db_app_password }}"
+      DATABASE_SERVICE_URL: "postgresql://tut_stage_service@tut_db:5432/tut_stage"
+      DATABASE_SERVICE_PASSWORD: "{{ secrets.dev1.tut.db_service_password }}"
+      DATABASE_SSLMODE: "disable"
       # APP: public address, must be the same as in the Traefik rule and the SWITCH redirect
-      - APP_ORIGIN=https://time-use-tool-test.digisus-lab.ch
-      - RESET_DECOY_SECRET={{ secrets.test.tut.reset_decoy_secret }}
+      APP_ORIGIN: "https://time-use-tool-test.digisus-lab.ch"
+      RESET_DECOY_SECRET: "{{ secrets.dev1.tut.reset_decoy_secret }}"
       # OIDC (SWITCH edu-ID). Without a SWITCH registration, leave CLIENT_ID and CLIENT_SECRET empty:
       # the edu-ID button then says "currently unavailable", password login works.
-      - SWITCH_OIDC_ISSUER_URL=https://login.test.eduid.ch/
-      - SWITCH_OIDC_CLIENT_ID={{ secrets.test.tut.switch_oidc_client_id }}
-      - SWITCH_OIDC_CLIENT_SECRET={{ secrets.test.tut.switch_oidc_client_secret }}
-      - SWITCH_OIDC_REDIRECT_URI=https://time-use-tool-test.digisus-lab.ch/api/auth/switch/callback
+      SWITCH_OIDC_ISSUER_URL: "https://login.test.eduid.ch/"
+      SWITCH_OIDC_CLIENT_ID: "{{ secrets.dev1.tut.switch_oidc_client_id }}"
+      SWITCH_OIDC_CLIENT_SECRET: "{{ secrets.dev1.tut.switch_oidc_client_secret }}"
+      SWITCH_OIDC_REDIRECT_URI: "https://time-use-tool-test.digisus-lab.ch/api/auth/switch/callback"
     labels:
       # Traefik (Docker provider). Adjust the entrypoint and certresolver names to your Traefik setup.
       - traefik.enable=true

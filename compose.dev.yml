@@ -1,5 +1,5 @@
 # Local development only. The DSL runs the same PostgreSQL version (official image) in the app's stack
-# (deploy/dsl/); there the migration job sets up the database (db/scripts/setup.mjs, same as bootstrap.sql).
+# (deploy/dsl/); both run db/bootstrap/bootstrap.sql on the first start (there as init.sql).
 #
 #   npm run db:up      start (first start runs the bootstrap on the empty volume)
 #   npm run db:reset   wipe the volume, bootstrap, migrate, seed
