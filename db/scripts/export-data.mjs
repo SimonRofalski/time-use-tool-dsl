@@ -3,6 +3,9 @@
 // migrated database of another environment.
 //
 //   npm run db:export                 local dev database -> db/.work/data_export.sql (+ .manifest.json)
+//   npm run db:export -- --admins-only   only the admin accounts with their own account data, no
+//                                        courses and no time data (e.g. for a test environment)
+//                                        -> db/.work/data_export_admins.sql (+ .manifest.json)
 //   DATABASE_OWNER_URL=... ALLOW_REMOTE_DB=1 npm run db:export     another database (read-only)
 //
 // - Runs in one read-only transaction (consistent snapshot), as the owner login.
@@ -21,6 +24,18 @@ const pg = createRequire(import.meta.url)("pg");
 const WORK = join(resolve(import.meta.dirname, "..", ".."), "db", ".work");
 assertLocal(urls.owner, "data export");
 
+// --admins-only: the account tables are filtered to the admins, every other table stays empty (none of
+// the account tables references a course, so the import needs nothing else)
+const ADMINS_ONLY = process.argv.includes("--admins-only");
+const ADMINS = "SELECT id FROM public.profiles WHERE role = 'admin'";
+const ADMIN_FILTER = {
+  app_user: `id IN (${ADMINS})`,
+  profiles: `id IN (${ADMINS})`,
+  user_data: `profiles_id IN (${ADMINS})`,
+  user_employment_status: `user_data_id IN (SELECT user_data_id FROM public.user_data WHERE profiles_id IN (${ADMINS}))`,
+  user_security_question: `profiles_id IN (${ADMINS})`,
+};
+
 // keep every value exactly as PostgreSQL prints it (no conversion to JS dates or numbers)
 const raw = (v) => v;
 const client = new pg.Client({
@@ -31,7 +46,7 @@ await client.connect();
 
 const manifest = { exported_at: new Date().toISOString(), tables: {} };
 const out = [
-  `-- Time Use Tool data export, ${manifest.exported_at}.`,
+  `-- Time Use Tool data export${ADMINS_ONLY ? " (admin accounts only)" : ""}, ${manifest.exported_at}.`,
   "-- Contains personal data and password hashes. Load with db/scripts/import-data.mjs as the owner login.",
   "SET LOCAL search_path = '';",
 ];
@@ -39,7 +54,8 @@ try {
   await client.query("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY");
   for (const t of DATA_TABLES) {
     const res = await client.query({
-      text: `SELECT to_jsonb(x) AS r FROM public.${t.name} x ORDER BY 1`,
+      text: `SELECT to_jsonb(x) AS r FROM public.${t.name} x` +
+        (ADMINS_ONLY ? ` WHERE ${ADMIN_FILTER[t.name] ?? "false"}` : "") + " ORDER BY 1",
       types: { getTypeParser: () => raw },
     });
     const rows = res.rows.map((r) => JSON.parse(r.r));
@@ -57,7 +73,7 @@ try {
 }
 
 mkdirSync(WORK, { recursive: true });
-const file = join(WORK, "data_export.sql");
+const file = join(WORK, ADMINS_ONLY ? "data_export_admins.sql" : "data_export.sql");
 const text = out.join("\n") + "\n";
 writeFileSync(file, text);
 manifest.sha256 = createHash("sha256").update(text).digest("hex");

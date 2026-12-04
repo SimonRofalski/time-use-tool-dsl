@@ -12,7 +12,7 @@ Voraussetzung ist Docker Desktop. Die lokale Datenbank läuft auf `127.0.0.1:154
 | `npm run db:up` / `db:down` | lokale Datenbank starten / stoppen |
 | `npm run db:reset` | **löscht** die Arbeitsdatenbank `tut_local` und baut sie neu auf (Bootstrap, Migrationen, synthetische Testdaten) |
 | `npm run db:reset-real` | wie `db:reset`, aber mit dem Datenexport aus `db/.work/data_export.sql` |
-| `npm run db:export` | Export aller Nutzerdaten (Import-Datei und Manifest in `db/.work/`, nicht im Git) |
+| `npm run db:export` | Export aller Nutzerdaten (Import-Datei und Manifest in `db/.work/`, nicht im Git); mit `-- --admins-only` nur die Admin-Konten ohne Kurse und Zeitdaten, z. B. für eine Testumgebung |
 | `npm run db:migrate` | neue Migrationen einspielen |
 | `npm run db:test-all` | alle Tests in der Wegwerf-Datenbank `tut_test`; `tut_local` bleibt unberührt |
 | `npm run db:pull` | Drizzle-Schema `lib/db/schema.ts` aus der Datenbank neu erzeugen |

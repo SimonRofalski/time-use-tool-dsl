@@ -135,6 +135,8 @@ docker compose up -d
 ## Data import (one-time, production)
 
 The project team hands over two files, encrypted: `data_export.sql` and `data_export.manifest.json`.
+For the test environment it may be `data_export_admins.sql` (admin accounts only, no courses and no
+time data) with its manifest instead: same steps, with that file name.
 
 The import only runs into a freshly started, still empty production database. If test accounts were
 created there before, start again with an empty database first: `docker compose down`, empty the
