@@ -700,7 +700,11 @@ export default function ProtectedLayout({ children }: { children: ReactNode }) {
     needsPasswordChange === false &&
     needsSecurityQuestions === false &&
     needsProfileDetails === true;
+  // Admins never get the enrollment gate: they create courses in admin mode, so an admin without a
+  // course (e.g. a fresh environment) would otherwise be locked out. checkEnrollment() also runs for
+  // admins, only to show the course name, and may set isEnrolled to false.
   const showEnrollmentGate =
+    !isAdmin &&
     needsPasswordChange === false &&
     needsSecurityQuestions === false &&
     needsProfileDetails === false &&
