@@ -121,11 +121,18 @@ Bei jedem Push führen die GitHub-Actions Lint, Build, `db:test-all` und `test:d
 `test:edu-id` läuft nur lokal, weil es Docker Desktop braucht. Vor einem Release kommt die manuelle
 Prüfung nach [TESTPLAN.md](../TESTPLAN.md) dazu.
 
-## Release
+## Branches und Release
 
-1. Auf `main` ist alles grün, und die Testumgebung (`:test`) ist geprüft.
+- **`develop`:** Hier wird gearbeitet. Jeder Commit wird zum Image `:test` für die Testumgebung.
+- **`main`:** Das ist die Produktion. Jeder Commit wird zum Image `:prod`. Auf `main` kommt deshalb
+  nur, was in der Testumgebung geprüft ist.
+
+Release:
+1. Auf `develop` ist alles grün, und die Testumgebung ist geprüft.
 2. Die Version in `package.json` erhöhen (sie erscheint in der App unter Einstellungen → App),
-   committen und pushen.
-3. Einen Tag mit derselben Nummer setzen: `git tag v1.2.0 && git push origin v1.2.0`.
-4. Dem DSL die neue Version melden. Es trägt sie in der Produktions-Compose-Datei ein (siehe
-   [DEPLOY.md](../DEPLOY.md)).
+   committen und auf `develop` pushen.
+3. `develop` nach `main` übernehmen:
+   `git switch main && git merge --ff-only develop && git push && git switch develop`.
+4. Einen Tag mit derselben Nummer setzen: `git tag v1.2.0 && git push origin v1.2.0`. Er markiert
+   die Version und ergibt zusätzlich das feste Image `:v1.2.0`.
+5. Dem DSL Bescheid geben, damit es das Update installiert (siehe [DEPLOY.md](../DEPLOY.md)).

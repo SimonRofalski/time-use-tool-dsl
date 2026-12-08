@@ -2,7 +2,7 @@
 # BFH GitLab registry (built by .gitlab-ci.yml), external network "web" for Traefik, secrets from the
 # vault (secrets.dev1.tut.*), data below dsl_apps_data_dir.
 # Explanations: DEPLOY.md. Same as production (deploy/dsl/prod/compose.yml) except: database tut_stage,
-# images tagged "test" (newest build of main), its own domain, SWITCH test federation
+# images tagged "test" (newest build of develop), its own domain, SWITCH test federation
 # (login.test.eduid.ch), its own secrets and data directory. Starts with an empty database (no real
 # data); the first admin is set with db/scripts/set-admin.mjs (DEPLOY.md).
 #

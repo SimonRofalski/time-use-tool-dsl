@@ -17,7 +17,7 @@ Each environment runs one Compose stack with three services:
 | --- | --- | --- |
 | Compose file | `deploy/dsl/test/compose.yml` | `deploy/dsl/prod/compose.yml` |
 | Domain | `time-use-tool-test.digisus-lab.ch` | `time-use-tool.digisus-lab.ch` |
-| Image tag | `:test` (latest build of `main`) | `:vX.Y.Z` (fixed version) |
+| Image tag | `:test` (latest build of `develop`) | `:prod` (latest build of `main`) |
 | SWITCH edu-ID | `login.test.eduid.ch` | `login.eduid.ch` |
 | Data | empty, test accounts only | real data (one-time import) |
 
@@ -37,14 +37,17 @@ about your setup and may need adjusting:
 
 ## Images
 
-1. Create the GitLab project as a pull mirror of the GitHub repository. Turn on **"Trigger pipelines
-   for mirror updates"** and enable the **container registry**.
+1. Create the GitLab project as a pull mirror of the GitHub repository, with the branches `develop`
+   and `main`. Turn on **"Trigger pipelines for mirror updates"** and enable the **container
+   registry**.
 2. The pipeline (`.gitlab-ci.yml`) builds the image `time-use-tool-app` with kaniko; it needs no
    privileged runner. The database runs the official image `postgres:17.11-trixie` (Docker Hub).
-   - A new commit on `main` produces the tag `:test`.
-   - A git tag `vX.Y.Z` produces the tag `:vX.Y.Z`.
-3. **Release:** the project team sets the git tag. The new version then goes into the production
-   Compose file, for all three services.
+   - A new commit on `develop` produces the tag `:test` (job `app-image-test`).
+   - A new commit on `main` produces the tag `:prod` (job `app-image-prod`).
+   - Every build is also tagged with its short commit id (e.g. `:ed50bc4`); a git tag `vX.Y.Z`
+     additionally produces `:vX.Y.Z`.
+3. **Release:** the project team merges `develop` into `main` once the test environment is checked,
+   and tells the DSL.
 
 ## SWITCH edu-ID
 
@@ -104,11 +107,12 @@ Further admins can then be appointed in the app itself.
 
 ## Updates
 
-- **Install an update:** `docker compose pull && docker compose up -d`. In production, enter the new
-  version in the Compose file first. The app only starts after `tut_migrate` succeeded.
+- **Install an update:** `docker compose pull && docker compose up -d`. The app only starts after
+  `tut_migrate` succeeded.
 - **Before every production update** take a backup: migrations only run forward.
-- **Back to the previous version:** enter the old version again. If the update changed the database,
-  also restore the backup.
+- **Back to the previous version:** set the image of `tut_migrate` and `tut_app` to the commit tag of
+  the previous build (e.g. `:ed50bc4`, listed in the GitLab registry). If the update changed the
+  database, also restore the backup.
 
 ## Backups
 
